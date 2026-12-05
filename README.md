@@ -1,61 +1,46 @@
 # IPA64-Converter
 
-IPA64-Converter is an IPA inspection and binary-porting research tool. It reads an iOS IPA without extracting or executing its contents, inspects bundle metadata, and detects CPU architectures in Mach-O binaries.
-
-> The current version analyzes binaries. It does not translate ARMv6/ARMv7 machine instructions into ARM64 or produce a runnable converted app.
+IPA64-Converter inspects iOS IPA archives without extracting or executing their contents.
 
 ## Current features
 
-- Read IPA files without extracting or executing their contents.
-- Read the main app Info.plist and locate CFBundleExecutable.
-- Find declared executable files in app bundles, extensions, and frameworks.
-- Scan Payload for additional recognizable Mach-O files.
-- Detect thin Mach-O and universal (FAT/FAT64) binaries.
-- Recognize ARMv6, ARMv7, ARMv7s, ARM64, ARM64e, i386, and x86_64.
-- Produce a JSON report with each binary's path, size, architecture list, and bundle metadata.
-- Parse Mach-O load commands and list linked dynamic libraries.
-- Read `LC_SYMTAB` and report up to 5,000 symbol names per architecture, with bounds checks.
-- Extract Objective-C class names from surviving `OBJC_CLASS_$_` and `OBJC_METACLASS_$_` symbols.
-- Detect minimum OS and SDK versions from Mach-O version commands when present.
-- Report Mach-O encryption flags (`cryptid`) without attempting decryption.
-- Apply archive entry, path, per-binary, and total-scan size limits.
+- Reads app, extension, and framework Info.plist metadata.
+- Detects thin Mach-O and universal FAT/FAT64 binaries.
+- Recognizes ARMv6, ARMv7, ARMv7s, ARM64, ARM64e, i386, and x86_64.
+- Inspects recognizable Mach-O files throughout Payload.
+- Parses load commands, linked dynamic libraries, symbol tables, Objective-C class names, SDK versions, platform identifiers, and encryption flags.
+- Reports per-binary architecture and deployment target.
+- Calculates the factual minimum iOS declared by the package: the highest valid iOS deployment target found in bundle MinimumOSVersion keys and iOS-device Mach-O version commands.
+- Excludes simulator, macOS, tvOS, and watchOS deployment targets from the iOS calculation.
+- Exports a detailed JSON report.
 
-## Requirements
+## Minimum iOS calculation
+
+The JSON report includes:
+
+- minimum_ios: calculated package deployment floor.
+- minimum_ios_analysis.main_app_info_plist_minimum: MinimumOSVersion from the main app.
+- minimum_ios_analysis.main_executable_macho_minimum: deployment target in the main executable's iOS Mach-O slice.
+- minimum_ios_analysis.all_constraints: every detected bundle and device-iOS Mach-O constraint.
+- minimum_ios_analysis.highest_constraints: the evidence that determines the calculated floor.
+
+The calculation takes the highest valid version among app and embedded bundle MinimumOSVersion values and iOS-device Mach-O deployment targets. A higher minimum in an embedded extension or framework can raise the package's declared minimum.
+
+This is a metadata-based result, not a guarantee that the app runs on that iOS release. It cannot detect undocumented API use, weak-linking mistakes, runtime checks, missing services, or compatibility problems. If deployment metadata is absent, the result is undetermined rather than guessed.
+
+## Requirements and usage
 
 - Python 3.10 or newer
 - No third-party packages
 
-## Run on Windows
+Run on Windows:
 
-Open a terminal in the project folder:
+    py -3 main.py "C:\path\to\Example.ipa" --output report.json
 
-```powershell
-py -3 main.py "C:\path\to\Example.ipa" --output report.json
-```
+The report is printed to the terminal and optionally saved as JSON. The original IPA is never modified.
 
-The report is also printed to the terminal. The original IPA is never modified.
+## Limitations
 
-## Project layout
+ARMv6/ARMv7 machine code cannot be converted to ARM64 by changing a Mach-O header or relabeling the CPU type. A genuine port normally needs source code and compatible dependencies, or substantial reverse engineering and reimplementation.
 
-```
-core/
-  architecture.py   CPU type and subtype names
-  macho_parser.py   Mach-O header inspection
-  ipa_reader.py     IPA metadata and all-Mach-O scanning
-gui.py              Tkinter desktop interface
-main.py             Command-line interface
-```
-
-## Porting research and limitations
-
-ARMv6/ARMv7 machine code cannot be made ARM64 by changing a Mach-O header or relabeling the CPU type. The instruction sets, calling conventions, register model, and binary interfaces differ. A genuine port normally needs source code and compatible dependencies, or substantial function-by-function reverse engineering and reimplementation.
-
-This project is being developed in stages:
-1. Inventory every Mach-O executable and its architecture.
-2. Inspect load commands, linked libraries, version metadata, encryption flags, and available symbol names.
-3. Identify code and dependencies that would need replacement for an ARM64 build.
-4. Only then evaluate whether parts can be automated safely.
-
-Symbol-table output is best-effort: stripped binaries may contain few or no useful names, and Objective-C classes are listed only when their names survive in the symbol table. The parser reports at most 5,000 symbols per architecture to keep reports bounded.
-
-Architecture detection does not prove compatibility with a particular iOS release. Simulator architectures (i386 and x86_64) are not executable architectures for physical iPhones. ARM64e is reported separately when the Mach-O subtype identifies it. The tool does not bypass code signing, DRM, encryption, or platform security.
+The tool does not bypass code signing, DRM, encryption, or platform security. Encryption flags report Mach-O metadata only; no decryption is attempted.
